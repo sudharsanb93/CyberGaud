@@ -1,0 +1,133 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CyberGuard</title>
+<style>
+:root{--bg:#030615;--card:rgba(16,24,54,.65);--fg:#eef4ff;--line:rgba(0,245,212,.22);--acc:#00f5d4}
+.light{--bg:#eef2ff;--card:rgba(255,255,255,.8);--fg:#111827;--line:rgba(109,40,217,.25);--acc:#6d28d9}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px 'Nirmala UI',sans-serif;min-height:100vh}
+nav{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:16px;border-bottom:1px solid var(--line)}
+main{max-width:900px;margin:auto;padding:20px}
+button,input,.file{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 16px}
+button,.file{cursor:pointer;transition:.2s}button:hover,.file:hover{box-shadow:0 0 18px var(--acc);transform:translateY(-2px)}
+button.on{background:linear-gradient(90deg,var(--acc),#7c5cff);color:#fff}
+input[type=text]{width:min(520px,65%)}
+h1{color:var(--acc);text-shadow:0 0 18px var(--acc);text-align:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-bottom:14px}
+.card,.row{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;animation:in .4s both}
+.card{text-align:center}.card b{display:block;font-size:38px;color:var(--c);text-shadow:0 0 16px var(--c)}
+.row{margin:8px 0;border-left:5px solid var(--c);overflow-wrap:anywhere}
+.High{--c:#ff2e63}.Medium{--c:#ffb703}.Low{--c:#06d6a0}.Info{--c:#4cc9f0}
+#intro{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:radial-gradient(circle,#14245c,#030615 70%);color:#eef4ff;transition:.6s;z-index:2}
+#intro.hide{opacity:0;transform:scale(1.15);pointer-events:none}
+.radar{width:140px;height:140px;border-radius:50%;border:2px solid #00f5d4;background:conic-gradient(transparent 70%,#00f5d4);animation:spin 1.2s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}@keyframes in{from{opacity:0;transform:translateY(14px)}}
+</style>
+</head>
+<body>
+<div id="intro">
+  <div class="radar"></div>
+  <h1>⬢ CyberGuard</h1>
+  <p>AI-Based Endpoint Security and Phishing Detection System</p>
+  <button id="enter">ENTER ➜</button>
+</div>
+<nav id="nav"></nav>
+<main id="main"></main>
+<script>
+const T={dash:["Dashboard","முகப்புப் பலகை"],url:["Phishing URL","ஃபிஷிங் இணைப்பு"],file:["File Scanner","கோப்பு ஆய்வு"],
+lang:["தமிழ்","English"],theme:["Light / Dark","ஒளி / இருள்"],report:["Save report","அறிக்கையைச் சேமி"],
+check:["Check URL","இணைப்பைச் சோதி"],folder:["Choose folder","கோப்புறையைத் தேர்ந்தெடு"],busy:["Scanning...","ஆய்வு நடக்கிறது..."],
+High:["High","அதிகம்"],Medium:["Medium","நடுத்தரம்"],Low:["Low","குறைவு"],Info:["Info","தகவல்"],
+bad:["Matches known test malware","அறியப்பட்ட சோதனை தீம்பொருள்"],double:["Disguised double extension","ஏமாற்றும் இரட்டை நீட்டிப்பு"],
+script:["Suspicious script commands","சந்தேகத்திற்குரிய ஸ்கிரிப்ட் கட்டளைகள்"],done:["Files checked","சோதித்த கோப்புகள்"],
+nosign:["No warning signs found (not a guarantee)","எச்சரிக்கை அறிகுறி இல்லை (உறுதி அல்ல)"],invalid:["Invalid URL","தவறான இணைப்பு"],
+http:["No HTTPS","HTTPS இல்லை"],ip:["IP address instead of a name","பெயருக்குப் பதில் IP முகவரி"],
+at:["Contains @ before the real host","உண்மையான தளத்திற்கு முன் @ உள்ளது"],puny:["Look-alike characters in domain","டொமைனில் போலி எழுத்துகள்"],
+sub:["Too many subdomains","அதிகமான துணை டொமைன்கள்"],short:["Shortened link","சுருக்கப்பட்ட இணைப்பு"],
+brand:["Brand name on an unofficial domain","அதிகாரப்பூர்வமற்ற டொமைனில் நிறுவனப் பெயர்"],word:["Pressure or login words","உள்நுழைவு / அவசரச் சொற்கள்"]};
+let lang=0,page="dash",results={url:[],file:[]},busy=false;
+const $=id=>document.getElementById(id), t=k=>T[k][lang];
+const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text??"";e.className=cls||"";return e};
+const btn=(text,fn,cls)=>{const b=el("button",text,cls);b.onclick=fn;return b};
+const line=f=>`[${t(f[0])}] ${t(f[1])}: ${f[2]}`;
+const all=()=>[...results.url,...results.file];
+
+function checkUrl(text){
+  text=text.trim();
+  let u;
+  try{u=new URL(text.includes("://")?text:"https://"+text)}catch{return [["Info","invalid",text]]}
+  const host=u.hostname.replace(/\.$/,"");
+  const isIp=/^\d+(\.\d+){3}$/.test(host)||host.startsWith("[");
+  if(!isIp&&!host.includes("."))return [["Info","invalid",text]];
+  const hits=[];
+  if(isIp)hits.push([3,"ip"]);else if(host.split(".").length>4)hits.push([1,"sub"]);
+  if(u.protocol==="http:")hits.push([1,"http"]);
+  if(u.username)hits.push([3,"at"]);
+  if(host.includes("xn--"))hits.push([3,"puny"]);
+  if(["bit.ly","tinyurl.com","t.co","is.gd","cutt.ly"].includes(host))hits.push([2,"short"]);
+  const brands={google:["google.com","google.co.in"],paypal:["paypal.com"],amazon:["amazon.com","amazon.in"],microsoft:["microsoft.com"],sbi:["onlinesbi.sbi","sbi.co.in","sbi.bank.in"]};
+  const labels=host.split(/[.-]/);
+  for(const [b,good] of Object.entries(brands))
+    if(labels.includes(b)&&!good.some(g=>host===g||host.endsWith("."+g)))hits.push([3,"brand"]);
+  if(/login|verify|secure|update|kyc|reward|otp/i.test(text))hits.push([1,"word"]);
+  const score=hits.reduce((s,h)=>s+h[0],0), level=score>=4?"High":score>=2?"Medium":"Low";
+  return hits.length?hits.map(h=>[level,h[1],host]):[["Low","nosign",host]];
+}
+
+async function scanFiles(files){
+  busy=true;show("file");
+  const out=[];let count=0;
+  for(const f of [...files].slice(0,20000)){
+    if(f.size>20000000)continue;
+    try{
+      const data=await f.arrayBuffer(), name=f.webkitRelativePath||f.name, p=f.name.toLowerCase().split("."), ext=p.at(-1);
+      const hash=[...new Uint8Array(await crypto.subtle.digest("SHA-256",data))].map(x=>x.toString(16).padStart(2,"0")).join("");
+      count++;
+      if(hash==="275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f")out.push(["High","bad",name]);
+      if(p.length>2&&["exe","scr","bat","cmd","vbs","js"].includes(ext)&&["pdf","doc","docx","jpg","png","txt"].includes(p.at(-2)))out.push(["High","double",name]);
+      if(["ps1","bat","cmd","vbs","js"].includes(ext)&&/-encodedcommand|downloadstring|invoke-expression|vssadmin delete/i.test(new TextDecoder().decode(data)))out.push(["Medium","script",name]);
+    }catch{}
+  }
+  results.file=[...out,["Info","done",count]];busy=false;show(page);
+}
+
+function save(){
+  const a=el("a");
+  a.href=URL.createObjectURL(new Blob([all().map(line).join("\n")],{type:"text/plain"}));
+  a.download="security_report.txt";a.click();
+}
+
+function show(p){
+  page=p;
+  $("nav").replaceChildren(...["dash","url","file"].map(k=>btn(t(k),()=>show(k),k===p?"on":"")),
+    btn(t("lang"),()=>{lang=1-lang;show(page)}),btn(t("theme"),()=>document.body.classList.toggle("light")),btn(t("report"),save));
+  const m=$("main");m.replaceChildren(el("h1",t(p)));
+  if(p==="dash"){
+    const g=el("div","","grid");
+    for(const k of ["High","Medium","Low","Info"]){
+      const c=el("div",t(k),"card "+k);c.append(el("b",all().filter(f=>f[0]===k).length));g.append(c);
+    }
+    m.append(g);
+  }else if(p==="url"){
+    const i=el("input");i.type="text";i.placeholder="https://...";
+    const go=()=>{results.url=checkUrl(i.value);show("url")};
+    i.onkeydown=e=>{if(e.key==="Enter")go()};
+    m.append(i," ",btn(t("check"),go));
+  }else{
+    const label=el("label",t("folder"),"file"),i=el("input");
+    i.type="file";i.webkitdirectory=true;i.hidden=true;i.onchange=()=>scanFiles(i.files);
+    label.append(i);m.append(label);
+    if(busy)m.append(el("p",t("busy")));
+  }
+  const list=p==="dash"?all().filter(f=>f[0]==="High"||f[0]==="Medium"):results[p];
+  m.append(...list.map(f=>el("div",line(f),"row "+f[0])));
+}
+
+$("enter").onclick=()=>{$("intro").classList.add("hide")};
+show("dash");
+$("enter").focus();
+</script>
+</body>
+</html>
